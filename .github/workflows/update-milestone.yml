@@ -1,10 +1,12 @@
 name: Update Milestone
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
+    branches:
+      - main
 
 permissions:
+  issues: write
   pull-requests: write
 
 jobs:
