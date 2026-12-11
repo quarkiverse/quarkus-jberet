@@ -1,5 +1,5 @@
 :project-version: 3.0.0
-:quarkus-version: 4.0.0
+:quarkus-version: 4.0.1
 :chappie-version: 2.0.0
 
 :examples-dir: ../examples
