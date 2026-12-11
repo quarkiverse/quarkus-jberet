@@ -513,6 +513,121 @@ Global Step listeners are applied in addition to any listeners defined in the Jo
 Step listeners execute is undefined.
 ====
 
+[#request_context_and_security]
+== Request Context and Security
+
+A `Job` executes in a worker thread, and not in the thread that starts it. Each `Job` runs in its own CDI request
+context, activated when the `Job` starts and destroyed when the `Job` ends. The `Steps` and listeners of the `Job` share
+the request context of the `Job`. Each `flow` element of a `split` and each partition of a `Step` execute in parallel in
+a separate thread, with their own request context. A `@RequestScoped` bean set by the `Job`, for instance in a
+`JobListener`, is not available in the `flow` elements of a `split` or in the partitions of a `Step`.
+
+A `Job`:
+
+- Does not share the `@RequestScoped` beans of the caller, for instance, the beans of the HTTP request that started the
+`Job`, so the `Job` may run longer than the HTTP request
+- Does not join the transaction of the caller
+- Runs with the `SecurityIdentity` of the caller, when the application uses Quarkus Security
+- Belongs to the trace of the caller, when the application uses OpenTelemetry, see <<opentelemetry>>
+
+=== Security Identity
+
+When the application includes https://quarkus.io/guides/security-overview[Quarkus Security], a `Job` runs with the
+`SecurityIdentity` of the thread that starts it. The batch components of the `Job` may inject the `SecurityIdentity`, or
+call beans secured with annotations like `@RolesAllowed`, the same way as the caller:
+
+[source,java]
+----
+import jakarta.annotation.security.RolesAllowed;
+import jakarta.batch.operations.JobOperator;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import java.util.Properties;
+
+@Path("/jobs")
+public class FileCleanupResource {
+    @Inject
+    JobOperator jobOperator;
+
+    @POST
+    @RolesAllowed("admin")
+    public long cleanup() {
+        return jobOperator.start("fileCleanupJob", new Properties()); // <1>
+    }
+}
+----
+
+<1> The `Job` runs with the identity of the user of the HTTP request, even after the HTTP request ends
+
+The identity of the `Job` depends on how the `Job` is started:
+
+[cols="1,1"]
+|===
+|Started by |Identity of the `Job`
+
+|A REST endpoint
+|The user of the HTTP request, or anonymous if the request is not authenticated
+
+|Another `Job`
+|The identity of the `Job` that starts it
+
+|`JobOperator.restart`
+|The identity of the caller that restarts the `Job`, and not the identity of the original execution
+
+|A `@Scheduled` method
+|Anonymous, or the user set by `@RunAsUser`
+
+|The `quarkus.jberet.job."<job>".cron` configuration or the `JobScheduler`
+|Anonymous
+
+|A `StartupEvent` observer
+|Anonymous
+
+|The xref:dev-ui.adoc[Dev UI]
+|Anonymous
+|===
+
+The `flow` elements of a `split` and the partitions of a `Step` run with the identity of the `Job`, including an
+identity set by the `Job` itself.
+
+To run a scheduled `Job` as a specific user, start the `Job` from a `@Scheduled` method annotated with `@RunAsUser`:
+
+.@RunAsUser
+[source,java]
+----
+include::{examples-dir}/org/acme/batch/security/FileCleanupScheduler.java[]
+----
+
+<1> Runs the method as the user `batch`, with the role `admin`
+<2> The `Job` runs as the user `batch`
+
+To run a `Job` as a specific user, regardless of the caller, set the identity in a `JobListener`:
+
+.JobListener
+[source,java]
+----
+include::{examples-dir}/org/acme/batch/security/BatchUserJobListener.java[]
+----
+
+<1> Replaces the identity of the `Job`, before the first `Step` executes
+
+[NOTE]
+====
+The identity is only checked for expiration when the `Job` starts. An expired identity (see the
+`quarkus.identity.expire-time` attribute of the `SecurityIdentity`) is not inherited, and the `Job` runs as an anonymous
+user. A `Job` that runs longer than its identity keeps the identity until the `Job` ends, including the `flow` elements
+of a `split` and the partitions of a `Step`. A `Job` started by another `Job` is also checked when it starts.
+====
+
+[IMPORTANT]
+====
+With lazy authentication (`quarkus.http.auth.proactive=false`), the `Job` only inherits the identity if the caller
+authenticated before starting the `Job`, for instance, with a security annotation like `@RolesAllowed` or by using the
+`SecurityIdentity`. Otherwise, the `Job` runs as an anonymous user.
+====
+
+[#opentelemetry]
 == OpenTelemetry
 
 When the application includes the https://quarkus.io/guides/opentelemetry[`quarkus-opentelemetry`] extension, the
@@ -555,7 +670,9 @@ The spans of Split Flows and Partitions also belong to the trace of the Job, eve
 
 === Configuration
 
-To disable the tracing of Jobs, set `quarkus.jberet.telemetry.traces.enabled=false`.
+To disable the Job, Step and Chunk spans, set `quarkus.jberet.telemetry.traces.enabled=false`. The Job still executes
+with the OpenTelemetry context of the caller, so any other span created during the Job execution belongs to the trace of
+the caller.
 
 == Testing
 
