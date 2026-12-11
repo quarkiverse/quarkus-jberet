@@ -76,6 +76,7 @@
     <module>mongo</module>
     <module>mongo-repository</module>
     <module>opentelemetry</module>
+    <module>security</module>
     <module>tck</module>
   </modules>
 

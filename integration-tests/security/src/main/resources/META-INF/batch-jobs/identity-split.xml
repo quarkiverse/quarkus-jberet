@@ -1,0 +1,17 @@
+<job id="identity-split" xmlns="https://jakarta.ee/xml/ns/jakartaee" version="2.0">
+  <listeners>
+    <listener ref="batchUserJobListener"/>
+  </listeners>
+  <split id="identity-split-flows">
+    <flow id="flow1">
+      <step id="flow1-step">
+        <batchlet ref="identityBatchlet"/>
+      </step>
+    </flow>
+    <flow id="flow2">
+      <step id="flow2-step">
+        <batchlet ref="identityBatchlet"/>
+      </step>
+    </flow>
+  </split>
+</job>

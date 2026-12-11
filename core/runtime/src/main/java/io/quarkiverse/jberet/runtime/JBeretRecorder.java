@@ -3,12 +3,12 @@ package io.quarkiverse.jberet.runtime;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 import jakarta.transaction.TransactionManager;
 
 import org.eclipse.microprofile.config.ConfigProvider;
-import org.eclipse.microprofile.context.ManagedExecutor;
 import org.jberet.job.model.Job;
 import org.jberet.job.model.Properties;
 import org.jberet.job.model.Step;
@@ -45,14 +45,16 @@ public class JBeretRecorder {
             final JBeretRuntimeConfig config,
             final ThreadPoolConfig threadPoolConfig,
             final SchedulerRuntimeConfig schedulerConfig,
+            final Executor executor,
+            final boolean securityAvailable,
             final boolean tracingAvailable) {
         boolean tracing = tracingAvailable && config.telemetry().tracesEnabled();
-        ManagedExecutor managedExecutor = beanContainer.beanInstance(ManagedExecutor.class);
         TransactionManager transactionManager = beanContainer.beanInstance(TransactionManager.class);
         JobRepository jobRepository = beanContainer.beanInstance(QuarkusJobRepository.class);
-        JobExecutor quarkusJobExecutor = new QuarkusJobExecutor(managedExecutor, config, threadPoolConfig);
+        // Batch tasks run on the Quarkus worker pool, with the context set by QuarkusBatchEnvironment#submitTask
+        JobExecutor quarkusJobExecutor = new QuarkusJobExecutor(executor, config, threadPoolConfig);
         BatchEnvironment batchEnvironment = new QuarkusBatchEnvironment(
-                jobRepository, quarkusJobExecutor, transactionManager, tracing);
+                jobRepository, quarkusJobExecutor, transactionManager, securityAvailable);
 
         JobProcessor jobProcessor = new JobProcessorBuilder().stepConsumer(new SetTransactionTimeout()).build();
         JBeretDataHolder.JBeretData data = JBeretDataHolder.getData();

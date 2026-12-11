@@ -1,0 +1,8 @@
+<job id="identity-request-context" xmlns="https://jakarta.ee/xml/ns/jakartaee" version="2.0">
+  <listeners>
+    <listener ref="requestContextJobListener"/>
+  </listeners>
+  <step id="identity-request-context-step">
+    <batchlet ref="identityBatchlet"/>
+  </step>
+</job>
