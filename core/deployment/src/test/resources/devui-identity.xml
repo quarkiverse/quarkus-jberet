@@ -1,0 +1,5 @@
+<job id="identity-job" xmlns="https://jakarta.ee/xml/ns/jakartaee" version="2.0">
+  <step id="identity-step">
+    <batchlet ref="identity"/>
+  </step>
+</job>

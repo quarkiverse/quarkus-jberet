@@ -1,0 +1,5 @@
+<job id="identity-run-as" xmlns="https://jakarta.ee/xml/ns/jakartaee" version="2.0">
+  <step id="identity-run-as-step">
+    <batchlet ref="identityBatchlet"/>
+  </step>
+</job>

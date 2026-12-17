@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -395,19 +396,23 @@ class JBeretProcessor {
 
     @BuildStep
     ServiceStartBuildItem init(ServiceRegistrar serviceRegistrar, Capabilities capabilities) {
+        boolean securityAvailable = capabilities.isPresent(Capability.SECURITY);
         boolean tracingAvailable = capabilities.isPresent(Capability.OPENTELEMETRY_TRACER);
         serviceRegistrar.forService("io.quarkiverse.jberet")
                 .require(BeanContainer.class)
                 .require(JBeretRuntimeConfig.class)
                 .require(ThreadPoolConfig.class)
                 .require(SchedulerRuntimeConfig.class)
+                // The Quarkus worker pool, where Jobs, Split Flows and Partitions run
+                .require(ScheduledExecutorService.class)
                 // CDI beans used to set up JBeret (TransactionManager, DataSource for the JDBC Repository, etc.)
                 .afterBuildItem(SyntheticBeansRuntimeInitBuildItem.class)
                 // The JDBC Repository creates its tables if they don't exist, so schema management tools
                 // (Flyway, Liquibase) must run first
                 .afterBuildItem(JdbcDataSourceSchemaReadyBuildItem.class)
-                .onStart((ctx, beanContainer, config, threadPoolConfig, schedulerConfig) -> JBeretRecorder
-                        .init(beanContainer, config, threadPoolConfig, schedulerConfig, tracingAvailable));
+                .onStart((ctx, beanContainer, config, threadPoolConfig, schedulerConfig, executor) -> JBeretRecorder
+                        .init(beanContainer, config, threadPoolConfig, schedulerConfig, executor,
+                                securityAvailable, tracingAvailable));
 
         return new ServiceStartBuildItem("jberet");
     }
