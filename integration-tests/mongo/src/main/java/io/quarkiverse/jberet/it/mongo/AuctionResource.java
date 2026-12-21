@@ -58,6 +58,12 @@ public class AuctionResource {
     }
 
     @GET
+    @Path("/collected/{job}")
+    public List<Long> getCollected(@PathParam("job") final String job) {
+        return CollectingItemWriter.getItems(job);
+    }
+
+    @GET
     @Path("/{name}/")
     public Response getAuctions(@PathParam("name") final String name) {
         MongoClient mongoClient = mongoClient(name);

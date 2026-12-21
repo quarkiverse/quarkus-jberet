@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.util.Properties;
+import java.util.Set;
 
 import jakarta.batch.runtime.BatchStatus;
 import jakarta.inject.Inject;
@@ -144,9 +145,45 @@ class MongoJobTest {
         assertEquals(5, auctions.length);
     }
 
+    @Test
+    void readerRestart() throws Exception {
+        BatchClient batchClient = new BatchClient(server.getLocalBaseUri().toString());
+        long executionId = batchClient.startJob("mongo-reader-restart", new Properties()).getExecutionId();
+        assertEquals(FAILED, awaitJob(batchClient, executionId));
+
+        // the second execution commits a chunk and fails again, the third one must continue after that chunk
+        executionId = batchClient.restartJobExecution(executionId, new Properties()).getExecutionId();
+        assertEquals(FAILED, awaitJob(batchClient, executionId));
+        executionId = batchClient.restartJobExecution(executionId, new Properties()).getExecutionId();
+        assertEquals(COMPLETED, awaitJob(batchClient, executionId));
+
+        Long[] ids = given().get("/auctions/collected/mongo-reader-restart").then().statusCode(200).extract()
+                .as(Long[].class);
+        assertEquals(8, ids.length);
+        assertEquals(8, Set.of(ids).size());
+    }
+
+    @Test
+    void readerRestartLimit() throws Exception {
+        BatchClient batchClient = new BatchClient(server.getLocalBaseUri().toString());
+        long executionId = batchClient.startJob("mongo-reader-restart-limit", new Properties()).getExecutionId();
+        assertEquals(FAILED, awaitJob(batchClient, executionId));
+
+        // the limit applies to all the executions, and not to each one
+        executionId = batchClient.restartJobExecution(executionId, new Properties()).getExecutionId();
+        assertEquals(COMPLETED, awaitJob(batchClient, executionId));
+
+        Long[] ids = given().get("/auctions/collected/mongo-reader-restart-limit").then().statusCode(200).extract()
+                .as(Long[].class);
+        assertEquals(6, ids.length);
+    }
+
     private BatchStatus runJob(final String job) throws Exception {
         BatchClient batchClient = new BatchClient(server.getLocalBaseUri().toString());
-        long executionId = batchClient.startJob(job, new Properties()).getExecutionId();
+        return awaitJob(batchClient, batchClient.startJob(job, new Properties()).getExecutionId());
+    }
+
+    private static BatchStatus awaitJob(final BatchClient batchClient, final long executionId) {
         return await().atMost(10, SECONDS).until(() -> batchClient.getJobExecution(executionId).getBatchStatus(),
                 status -> status == COMPLETED || status == FAILED);
     }
