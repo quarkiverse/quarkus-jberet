@@ -103,14 +103,21 @@ public class MongoCursorItemReader<T> extends MongoItemBase<T> implements ItemRe
         if (hint != null) {
             iterable.hint(hint);
         }
-        if (limit != null && limit > 0) {
-            iterable.limit(limit);
+        // The checkpoint is the position in the query results, including the documents skipped with the skip property
+        int start = skip != null && skip > 0 ? skip : 0;
+        currentItem = checkpoint != null ? (int) checkpoint : start;
+        if (currentItem > 0) {
+            iterable.skip(currentItem);
         }
-        if (checkpoint != null) {
-            iterable.skip((int) checkpoint);
-        } else if (skip != null && skip > 0) {
-            iterable.skip(skip);
-            currentItem = skip;
+        if (limit != null && limit > 0) {
+            // On restart, only the documents not read by the previous executions are left
+            int remaining = limit - (currentItem - start);
+            if (remaining <= 0) {
+                // MongoDB reads all the documents with a limit of 0
+                this.cursor = null;
+                return;
+            }
+            iterable.limit(remaining);
         }
         if (maxTime != null && maxTime.toMillis() > 0) {
             iterable.maxTime(maxTime.toMillis(), TimeUnit.MILLISECONDS);
@@ -124,7 +131,7 @@ public class MongoCursorItemReader<T> extends MongoItemBase<T> implements ItemRe
 
     @Override
     public T read() {
-        if (cursor.hasNext()) {
+        if (cursor != null && cursor.hasNext()) {
             T next = cursor.next();
             currentItem++;
             return next;
@@ -134,7 +141,9 @@ public class MongoCursorItemReader<T> extends MongoItemBase<T> implements ItemRe
 
     @Override
     public void close() {
-        cursor.close();
+        if (cursor != null) {
+            cursor.close();
+        }
     }
 
     @Override
