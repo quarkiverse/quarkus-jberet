@@ -710,6 +710,13 @@ The reader supports MongoDB query operations:
 - **maxTime** - Maximum execution time
 - **batchSize** - Number of documents to fetch per batch
 
+[IMPORTANT]
+====
+The checkpoint of the `MongoCursorItemReader` is the number of documents read. When the `Job` restarts, the reader skips
+that number of documents, so the query must return the documents in the same order in every execution. Set a **sort** on
+a unique field, such as `_id`, or the restart may skip documents that were not read, and read others twice.
+====
+
 ==== MongoItemWriter
 
 The `MongoItemWriter` writes documents to a MongoDB collection in a MongoDB transaction, which follows the transaction of
