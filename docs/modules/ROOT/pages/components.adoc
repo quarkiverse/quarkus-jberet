@@ -712,9 +712,18 @@ The reader supports MongoDB query operations:
 
 ==== MongoItemWriter
 
-The `MongoItemWriter` writes documents to a MongoDB collection with full transaction support. The writer integrates
-with JTA transactions, ensuring that MongoDB writes are committed or rolled back together with the batch job's
-transaction boundaries.
+The `MongoItemWriter` writes documents to a MongoDB collection in a MongoDB transaction, which follows the transaction of
+the `Chunk`. If the `Chunk` fails, or the MongoDB transaction cannot be committed, both transactions are rolled back.
+
+[IMPORTANT]
+====
+The MongoDB transaction is committed just before the transaction of the `Chunk`, and not atomically with it. If the
+transaction of the `Chunk` fails to commit afterwards, the documents remain in the collection and may be written again
+when the `Job` restarts.
+====
+
+The `MongoItemWriter` requires a JTA transaction. A `Step` or a `Job` that sets the `jberet.local-tx` property to `true`
+is not supported, and fails when the documents are written.
 
 .MongoItemWriter
 [source,java]

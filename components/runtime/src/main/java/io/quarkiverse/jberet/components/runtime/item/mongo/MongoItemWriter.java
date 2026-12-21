@@ -7,10 +7,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import jakarta.transaction.Status;
 import jakarta.transaction.Synchronization;
-import jakarta.transaction.SystemException;
-import jakarta.transaction.TransactionManager;
 import jakarta.transaction.TransactionSynchronizationRegistry;
-import jakarta.transaction.TransactionalException;
 
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.MongoClient;
@@ -21,9 +18,13 @@ import io.quarkus.arc.Arc;
 /**
  * Writes data to a MongoDB collection.
  * <p>
- * The writer operates within the transaction boundaries defined by the chunk step. The writer commits the
- * transaction after {@link #writeItems(java.util.List)} completes successfully. If an exception occurs during the
- * write operation, the transaction is rolled back automatically.
+ * The writer operates within the transaction boundaries defined by the chunk step. The items are written in a MongoDB
+ * transaction, which is committed just before the transaction of the chunk. If the chunk fails, or the MongoDB
+ * transaction cannot be committed, both transactions are rolled back. The commit is not atomic: if the transaction of the
+ * chunk fails to commit after the MongoDB transaction, the items remain written and may be written again on restart.
+ * <p>
+ * The writer requires a JTA transaction. A step that uses local transactions (<code>jberet.local-tx</code>) is not
+ * supported and fails when the items are written.
  * <p>
  * The {@link MongoItemWriter} can be referenced in the Job XMl definition by the name
  * <code>mongoItemWriter</code>. It supports the following properties:
@@ -42,14 +43,17 @@ import io.quarkus.arc.Arc;
  */
 @Named("mongoItemWriter")
 public class MongoItemWriter<T> extends MongoItemBase<T> implements ItemWriter<T> {
+    private final TransactionSynchronizationRegistry registry;
 
     @Inject
     MongoItemWriter(
             @BatchProperty(name = "mongoClient") String mongoClient,
             @BatchProperty(name = "database") String database,
             @BatchProperty(name = "collection") String collection,
-            @BatchProperty(name = "itemType") Class<T> itemType) {
+            @BatchProperty(name = "itemType") Class<T> itemType,
+            TransactionSynchronizationRegistry registry) {
         super(mongoClient, database, collection, itemType);
+        this.registry = registry;
     }
 
     /**
@@ -63,40 +67,53 @@ public class MongoItemWriter<T> extends MongoItemBase<T> implements ItemWriter<T
     public MongoItemWriter(final MongoClient mongoClient, final String database, final String collection,
             final Class<T> itemType) {
         super(mongoClient, database, collection, itemType);
+        this.registry = Arc.container().select(TransactionSynchronizationRegistry.class).get();
     }
 
     @Override
     public void write(List<T> items) {
-        TransactionManager transactionManager = Arc.container().select(TransactionManager.class).get();
-        TransactionSynchronizationRegistry registry = Arc.container().select(TransactionSynchronizationRegistry.class).get();
-        if (registry.getTransactionStatus() == Status.STATUS_ACTIVE) {
-            ClientSession clientSession = getMongoClient().startSession();
+        // All the items of the chunk may have been filtered by the ItemProcessor, and MongoDB rejects empty writes
+        if (items.isEmpty()) {
+            return;
+        }
+
+        int status = registry.getTransactionStatus();
+        // There is no JTA transaction if the step uses local transactions (jberet.local-tx)
+        if (status != Status.STATUS_ACTIVE) {
+            throw new IllegalStateException("MongoItemWriter requires an active JTA transaction, status: " + status
+                    + ". Steps with jberet.local-tx=true are not supported");
+        }
+
+        ClientSession clientSession = getMongoClient().startSession();
+        try {
             clientSession.startTransaction();
-            registry.registerInterposedSynchronization(new Synchronization() {
-                @Override
-                public void beforeCompletion() {
+            registry.registerInterposedSynchronization(new MongoTransactionSynchronization(clientSession));
+        } catch (RuntimeException e) {
+            clientSession.close();
+            throw e;
+        }
+        getMongoCollection().insertMany(clientSession, items);
+    }
 
+    /**
+     * Commits the MongoDB transaction before the JTA transaction completes. A failure to commit the MongoDB transaction
+     * rolls back the JTA transaction and fails the chunk, while exceptions in {@link #afterCompletion(int)} are only
+     * logged by the transaction manager. Not called if the JTA transaction rolls back.
+     */
+    private record MongoTransactionSynchronization(ClientSession clientSession) implements Synchronization {
+        @Override
+        public void beforeCompletion() {
+            clientSession.commitTransaction();
+        }
+
+        @Override
+        public void afterCompletion(int status) {
+            try (clientSession) {
+                // not committed: the JTA transaction rolled back, or the MongoDB commit failed
+                if (clientSession.hasActiveTransaction()) {
+                    clientSession.abortTransaction();
                 }
-
-                @Override
-                public void afterCompletion(int status) {
-                    try {
-                        if (transactionManager.getStatus() == Status.STATUS_ROLLEDBACK) {
-                            try (clientSession) {
-                                clientSession.abortTransaction();
-                            }
-                        } else {
-                            try (clientSession) {
-                                clientSession.commitTransaction();
-                            }
-                        }
-                    } catch (SystemException e) {
-                        throw new TransactionalException("There was a problem committing the Mongo transaction", e);
-                    }
-                }
-            });
-
-            getMongoCollection().insertMany(clientSession, items);
+            }
         }
     }
 }

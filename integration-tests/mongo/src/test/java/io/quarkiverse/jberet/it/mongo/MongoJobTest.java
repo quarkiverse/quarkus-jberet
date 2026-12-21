@@ -2,6 +2,7 @@ package io.quarkiverse.jberet.it.mongo;
 
 import static io.restassured.RestAssured.given;
 import static jakarta.batch.runtime.BatchStatus.COMPLETED;
+import static jakarta.batch.runtime.BatchStatus.FAILED;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -9,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.util.Properties;
 
+import jakarta.batch.runtime.BatchStatus;
 import jakarta.inject.Inject;
 
 import org.jberet.rest.client.BatchClient;
@@ -115,5 +117,37 @@ class MongoJobTest {
 
         Auction[] auctions = given().get("/auctions/skip").then().statusCode(200).extract().as(Auction[].class);
         assertEquals(6, auctions.length);
+    }
+
+    @Test
+    void localTransaction() throws Exception {
+        // the writer requires a JTA transaction, the items must not be dropped silently
+        assertEquals(FAILED, runJob("mongo-local-tx"));
+
+        Auction[] auctions = given().get("/auctions/local-tx").then().statusCode(200).extract().as(Auction[].class);
+        assertEquals(0, auctions.length);
+    }
+
+    @Test
+    void commitFailure() throws Exception {
+        assertEquals(FAILED, runJob("mongo-commit-failure"));
+
+        Auction[] auctions = given().get("/auctions/commit-failure").then().statusCode(200).extract().as(Auction[].class);
+        assertEquals(0, auctions.length);
+    }
+
+    @Test
+    void filteredChunk() throws Exception {
+        assertEquals(COMPLETED, runJob("mongo-filtered-chunk"));
+
+        Auction[] auctions = given().get("/auctions/filtered-chunk").then().statusCode(200).extract().as(Auction[].class);
+        assertEquals(5, auctions.length);
+    }
+
+    private BatchStatus runJob(final String job) throws Exception {
+        BatchClient batchClient = new BatchClient(server.getLocalBaseUri().toString());
+        long executionId = batchClient.startJob(job, new Properties()).getExecutionId();
+        return await().atMost(10, SECONDS).until(() -> batchClient.getJobExecution(executionId).getBatchStatus(),
+                status -> status == COMPLETED || status == FAILED);
     }
 }
