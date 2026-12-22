@@ -1,5 +1,6 @@
 package io.quarkiverse.jberet.components.runtime.item.mongo;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import jakarta.batch.api.BatchProperty;
@@ -9,9 +10,17 @@ import jakarta.transaction.Status;
 import jakarta.transaction.Synchronization;
 import jakarta.transaction.TransactionSynchronizationRegistry;
 
+import org.bson.BsonDocument;
+import org.bson.BsonDocumentWrapper;
+import org.bson.BsonValue;
+
 import com.arjuna.ats.jta.utils.JTAHelper;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.MongoClient;
+import com.mongodb.client.model.DeleteOneModel;
+import com.mongodb.client.model.ReplaceOneModel;
+import com.mongodb.client.model.ReplaceOptions;
+import com.mongodb.client.model.WriteModel;
 
 import io.quarkiverse.jberet.runtime.api.ItemWriter;
 import io.quarkus.arc.Arc;
@@ -35,6 +44,8 @@ import io.quarkus.arc.Arc;
  * <li>{@code database} (required), a {@code String} with the MongoDB database to use.</li>
  * <li>{@code collection} (required), a {@code String} with the MongoDB collection to use.</li>
  * <li>{@code itemType} (required), a {@code String} with the FQN of the type of the document to use.</li>
+ * <li>{@code mode}, see {@link MongoItemWriter#setMode(Mode)}</li>
+ * <li>{@code primaryKeys}, see {@link MongoItemWriter#setPrimaryKeys(String...)}</li>
  * </ul>
  * <p>
  * It is also possible to use the {@link MongoItemWriter} programmatically via
@@ -44,7 +55,32 @@ import io.quarkus.arc.Arc;
  */
 @Named("mongoItemWriter")
 public class MongoItemWriter<T> extends MongoItemBase<T> implements ItemWriter<T> {
+    private static final String[] ID = { "_id" };
+
+    /**
+     * How the {@link MongoItemWriter} writes the items to the MongoDB collection.
+     */
+    public enum Mode {
+        /**
+         * Inserts each item as a new document. Fails if a document with the same <code>_id</code> already exists.
+         */
+        INSERT,
+        /**
+         * Replaces the document that matches the primary keys of the item, or inserts the item if there is none.
+         */
+        UPSERT,
+        /**
+         * Removes the document that matches the primary keys of the item.
+         */
+        REMOVE
+    }
+
     private final TransactionSynchronizationRegistry registry;
+
+    @BatchProperty
+    Mode mode;
+    @BatchProperty
+    String[] primaryKeys;
 
     @Inject
     MongoItemWriter(
@@ -78,6 +114,9 @@ public class MongoItemWriter<T> extends MongoItemBase<T> implements ItemWriter<T
             return;
         }
 
+        // The items without a value for the primary keys fail before the MongoDB transaction starts
+        List<WriteModel<T>> writes = mode == null || mode == Mode.INSERT ? null : writes(items);
+
         int status = registry.getTransactionStatus();
         // There is no JTA transaction if the step uses local transactions (jberet.local-tx)
         if (status != Status.STATUS_ACTIVE) {
@@ -93,7 +132,59 @@ public class MongoItemWriter<T> extends MongoItemBase<T> implements ItemWriter<T
             clientSession.close();
             throw e;
         }
-        getMongoCollection().insertMany(clientSession, items);
+        if (writes == null) {
+            getMongoCollection().insertMany(clientSession, items);
+        } else {
+            getMongoCollection().bulkWrite(clientSession, writes);
+        }
+    }
+
+    private List<WriteModel<T>> writes(List<T> items) {
+        List<WriteModel<T>> writes = new ArrayList<>(items.size());
+        for (T item : items) {
+            BsonDocument filter = primaryKeysFilter(item);
+            writes.add(mode == Mode.REMOVE ? new DeleteOneModel<>(filter)
+                    : new ReplaceOneModel<>(filter, item, new ReplaceOptions().upsert(true)));
+        }
+        return writes;
+    }
+
+    private BsonDocument primaryKeysFilter(T item) {
+        BsonDocument document = BsonDocumentWrapper.asBsonDocument(item, getMongoCollection().getCodecRegistry());
+        BsonDocument filter = new BsonDocument();
+        for (String primaryKey : primaryKeys != null && primaryKeys.length > 0 ? primaryKeys : ID) {
+            BsonValue value = document.get(primaryKey);
+            if (value == null || value.isNull()) {
+                throw new IllegalArgumentException(
+                        "The item has no value for the primary key " + primaryKey + ", required by the mode " + mode);
+            }
+            filter.append(primaryKey, value);
+        }
+        return filter;
+    }
+
+    /**
+     * Sets how the items are written to the MongoDB collection.
+     *
+     * @param mode the {@link Mode}. If null, {@link Mode#INSERT} is used.
+     * @return this {@link MongoItemWriter}
+     */
+    public MongoItemWriter<T> setMode(Mode mode) {
+        this.mode = mode;
+        return this;
+    }
+
+    /**
+     * Sets the names of the document fields that identify the document to replace with {@link Mode#UPSERT}, or to
+     * remove with {@link Mode#REMOVE}. Each item must have a value for all the fields. Not used with
+     * {@link Mode#INSERT}.
+     *
+     * @param primaryKeys the names of the top-level fields of the document. If not set, <code>_id</code> is used.
+     * @return this {@link MongoItemWriter}
+     */
+    public MongoItemWriter<T> setPrimaryKeys(String... primaryKeys) {
+        this.primaryKeys = primaryKeys;
+        return this;
     }
 
     /**

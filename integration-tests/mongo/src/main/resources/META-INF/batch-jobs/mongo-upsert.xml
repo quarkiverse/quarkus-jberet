@@ -1,0 +1,33 @@
+<job id="mongo-upsert" xmlns="https://jakarta.ee/xml/ns/jakartaee"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+     xsi:schemaLocation="https://jakarta.ee/xml/ns/jakartaee https://jakarta.ee/xml/ns/jakartaee/jobXML_2_0.xsd"
+     version="2.0">
+  <step id="mongoInsertChunk" next="mongoUpsertChunk">
+    <chunk item-count="3">
+      <reader ref="auctionJsonItemReader"/>
+      <writer ref="mongoItemWriter">
+        <properties>
+          <property name="mongoClient" value="upsert"/>
+          <property name="database" value="auctions"/>
+          <property name="collection" value="auctions"/>
+          <property name="itemType" value="io.quarkiverse.jberet.it.mongo.Auction"/>
+        </properties>
+      </writer>
+    </chunk>
+  </step>
+  <step id="mongoUpsertChunk">
+    <chunk item-count="3">
+      <reader ref="auctionJsonItemReader"/>
+      <processor ref="quantityItemProcessor"/>
+      <writer ref="mongoItemWriter">
+        <properties>
+          <property name="mongoClient" value="upsert"/>
+          <property name="database" value="auctions"/>
+          <property name="collection" value="auctions"/>
+          <property name="itemType" value="io.quarkiverse.jberet.it.mongo.Auction"/>
+          <property name="mode" value="UPSERT"/>
+        </properties>
+      </writer>
+    </chunk>
+  </step>
+</job>
