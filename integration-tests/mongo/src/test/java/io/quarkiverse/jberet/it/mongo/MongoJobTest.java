@@ -8,8 +8,10 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import java.util.List;
 import java.util.Properties;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import jakarta.batch.runtime.BatchStatus;
 import jakarta.inject.Inject;
@@ -176,6 +178,39 @@ class MongoJobTest {
         Long[] ids = given().get("/auctions/collected/mongo-reader-restart-limit").then().statusCode(200).extract()
                 .as(Long[].class);
         assertEquals(6, ids.length);
+    }
+
+    @Test
+    void readerRestartSkip() throws Exception {
+        BatchClient batchClient = new BatchClient(server.getLocalBaseUri().toString());
+        long executionId = batchClient.startJob("mongo-reader-restart-skip", new Properties()).getExecutionId();
+        assertEquals(FAILED, awaitJob(batchClient, executionId));
+
+        // the documents skipped by the skip property are not read on restart
+        executionId = batchClient.restartJobExecution(executionId, new Properties()).getExecutionId();
+        assertEquals(COMPLETED, awaitJob(batchClient, executionId));
+
+        Auction[] auctions = given().get("/auctions/reader-skip").then().statusCode(200).extract().as(Auction[].class);
+        List<Long> expected = Stream.of(auctions).map(Auction::getId).sorted().skip(2).toList();
+        Long[] ids = given().get("/auctions/collected/mongo-reader-restart-skip").then().statusCode(200).extract()
+                .as(Long[].class);
+        assertEquals(6, ids.length);
+        assertEquals(expected, List.of(ids));
+    }
+
+    @Test
+    void readerRestartLimitReached() throws Exception {
+        BatchClient batchClient = new BatchClient(server.getLocalBaseUri().toString());
+        long executionId = batchClient.startJob("mongo-reader-restart-limit-reached", new Properties()).getExecutionId();
+        assertEquals(FAILED, awaitJob(batchClient, executionId));
+
+        // the first execution read all the documents of the limit, there is nothing left to read
+        executionId = batchClient.restartJobExecution(executionId, new Properties()).getExecutionId();
+        assertEquals(COMPLETED, awaitJob(batchClient, executionId));
+
+        Long[] ids = given().get("/auctions/collected/mongo-reader-restart-limit-reached").then().statusCode(200).extract()
+                .as(Long[].class);
+        assertEquals(3, ids.length);
     }
 
     private BatchStatus runJob(final String job) throws Exception {

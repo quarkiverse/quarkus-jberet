@@ -22,7 +22,7 @@ import io.quarkiverse.jberet.runtime.api.ItemReader;
  * The {@link MongoCursorItemReader} can be referenced in the Job XMl definition by the name
  * <code>mongoItemReader</code>. It supports the following properties:
  * <ul>
- * <li>{@code name} (optional), a {@code String} reference to the CDI name of the {@link MongoClient}.
+ * <li>{@code mongoClient} (optional), a {@code String} reference to the CDI name of the {@link MongoClient}.
  * If not specified, the default (unnamed) MongoClient is used.</li>
  * <li>{@code database} (required), a {@code String} with the MongoDB database to use.</li>
  * <li>{@code collection} (required), a {@code String} with the MongoDB collection to use.</li>
@@ -36,6 +36,10 @@ import io.quarkiverse.jberet.runtime.api.ItemReader;
  * <li>{@code maxTime}, see {@link MongoCursorItemReader#setMaxTime(Duration)}</li>
  * <li>{@code batchSize}, see {@link MongoCursorItemReader#setBatchSize(Integer)}</li>
  * </ul>
+ * <p>
+ * The checkpoint is the number of documents read from the query results. When the Job restarts, the reader skips that
+ * number of documents, so the query must return the documents in the same order in every execution. Set {@code sort}
+ * to a unique field, such as <code>_id</code>, to restart from the right document.
  * <p>
  * It is also possible to use the {@link MongoCursorItemReader} programmatically via
  * {@link #MongoCursorItemReader(com.mongodb.client.MongoClient, String, String, Class)}.

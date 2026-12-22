@@ -9,6 +9,7 @@ import jakarta.transaction.Status;
 import jakarta.transaction.Synchronization;
 import jakarta.transaction.TransactionSynchronizationRegistry;
 
+import com.arjuna.ats.jta.utils.JTAHelper;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.MongoClient;
 
@@ -29,7 +30,7 @@ import io.quarkus.arc.Arc;
  * The {@link MongoItemWriter} can be referenced in the Job XMl definition by the name
  * <code>mongoItemWriter</code>. It supports the following properties:
  * <ul>
- * <li>{@code name} (optional), a {@code String} reference to the CDI name of the {@link MongoClient}.
+ * <li>{@code mongoClient} (optional), a {@code String} reference to the CDI name of the {@link MongoClient}.
  * If not specified, the default (unnamed) MongoClient is used.</li>
  * <li>{@code database} (required), a {@code String} with the MongoDB database to use.</li>
  * <li>{@code collection} (required), a {@code String} with the MongoDB collection to use.</li>
@@ -59,10 +60,10 @@ public class MongoItemWriter<T> extends MongoItemBase<T> implements ItemWriter<T
     /**
      * Constructs a new {@link MongoItemWriter}.
      *
-     * @param mongoClient a {@link MongoClient} to read the data
-     * @param database a {@code String} with the MongoDB database to retrieve the data
-     * @param collection a {@code String} with the MongoDB collection to retrieve the data
-     * @param itemType a {@code Class} with the type of the document to map into the result object
+     * @param mongoClient a {@link MongoClient} to write the data
+     * @param database a {@code String} with the MongoDB database to write the data
+     * @param collection a {@code String} with the MongoDB collection to write the data
+     * @param itemType a {@code Class} with the type of the documents to write
      */
     public MongoItemWriter(final MongoClient mongoClient, final String database, final String collection,
             final Class<T> itemType) {
@@ -80,8 +81,8 @@ public class MongoItemWriter<T> extends MongoItemBase<T> implements ItemWriter<T
         int status = registry.getTransactionStatus();
         // There is no JTA transaction if the step uses local transactions (jberet.local-tx)
         if (status != Status.STATUS_ACTIVE) {
-            throw new IllegalStateException("MongoItemWriter requires an active JTA transaction, status: " + status
-                    + ". Steps with jberet.local-tx=true are not supported");
+            throw new IllegalStateException("MongoItemWriter requires an active JTA transaction, status: "
+                    + JTAHelper.stringForm(status) + ". Steps with jberet.local-tx=true are not supported");
         }
 
         ClientSession clientSession = getMongoClient().startSession();
