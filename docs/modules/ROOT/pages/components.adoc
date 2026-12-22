@@ -726,7 +726,7 @@ the `Chunk`. If the `Chunk` fails, or the MongoDB transaction cannot be committe
 ====
 The MongoDB transaction is committed just before the transaction of the `Chunk`, and not atomically with it. If the
 transaction of the `Chunk` fails to commit afterwards, the documents remain in the collection and may be written again
-when the `Job` restarts.
+when the `Job` restarts. Use the `UPSERT` mode to write the same documents again without errors or duplicates.
 ====
 
 The `MongoItemWriter` requires a JTA transaction. A `Step` or a `Job` that sets the `jberet.local-tx` property to `true`
@@ -744,6 +744,22 @@ The `MongoItemWriter` requires:
 - A database name
 - A collection name
 - The document class type
+
+The writer supports three modes, set with `setMode`:
+
+- **INSERT** (default) - Inserts each item as a new document. It fails if a document with the same `_id` already exists.
+- **UPSERT** - Replaces the document that matches the primary keys of the item, or inserts the item if there is none.
+- **REMOVE** - Removes the document that matches the primary keys of the item.
+
+The primary keys are the document fields that identify a document, set with `setPrimaryKeys`. The default is `_id`. With
+`UPSERT` and `REMOVE`, the writer fails if an item has no value for one of the primary keys.
+
+[source,java]
+----
+new MongoItemWriter<>(mongoClient, "auctions", "auctions", Auction.class)
+        .setMode(MongoItemWriter.Mode.UPSERT)
+        .setPrimaryKeys("_id", "itemId");
+----
 
 ==== The Job
 
@@ -883,6 +899,23 @@ The number of documents to return per batch from the MongoDB server.
 [source,xml]
 ----
 <property name="batchSize" value="100"/>
+----
+
+The following properties can be configured for the `mongoItemWriter`:
+
+**mode** (optional)::
+How the items are written to the collection: `INSERT` (default), `UPSERT` or `REMOVE`.
+[source,xml]
+----
+<property name="mode" value="UPSERT"/>
+----
+
+**primaryKeys** (optional)::
+The names of the document fields that identify the document to replace or to remove, separated by commas. The default
+is `_id`. Not used with the `INSERT` mode.
+[source,xml]
+----
+<property name="primaryKeys" value="_id,itemId"/>
 ----
 
 == Repositories

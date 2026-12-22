@@ -213,6 +213,35 @@ class MongoJobTest {
         assertEquals(3, ids.length);
     }
 
+    @Test
+    void upsert() throws Exception {
+        // the second step writes the same auctions again, which fails with duplicate keys if inserted
+        assertEquals(COMPLETED, runJob("mongo-upsert"));
+
+        Auction[] auctions = given().get("/auctions/upsert").then().statusCode(200).extract().as(Auction[].class);
+        assertEquals(8, auctions.length);
+        for (Auction auction : auctions) {
+            assertEquals(QuantityItemProcessor.QUANTITY, auction.getQuantity());
+        }
+    }
+
+    @Test
+    void remove() throws Exception {
+        // the second step removes all the auctions, except the first three that are filtered
+        assertEquals(COMPLETED, runJob("mongo-remove"));
+
+        Auction[] auctions = given().get("/auctions/remove").then().statusCode(200).extract().as(Auction[].class);
+        assertEquals(3, auctions.length);
+    }
+
+    @Test
+    void upsertWithoutPrimaryKey() throws Exception {
+        assertEquals(FAILED, runJob("mongo-upsert-no-key"));
+
+        Auction[] auctions = given().get("/auctions/upsert-no-key").then().statusCode(200).extract().as(Auction[].class);
+        assertEquals(0, auctions.length);
+    }
+
     private BatchStatus runJob(final String job) throws Exception {
         BatchClient batchClient = new BatchClient(server.getLocalBaseUri().toString());
         return awaitJob(batchClient, batchClient.startJob(job, new Properties()).getExecutionId());
