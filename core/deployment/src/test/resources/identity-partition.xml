@@ -1,0 +1,8 @@
+<job id="identity-partition-job" xmlns="https://jakarta.ee/xml/ns/jakartaee" version="2.0">
+  <step id="identity-partition-step">
+    <batchlet ref="identity"/>
+    <partition>
+      <plan partitions="3"/>
+    </partition>
+  </step>
+</job>

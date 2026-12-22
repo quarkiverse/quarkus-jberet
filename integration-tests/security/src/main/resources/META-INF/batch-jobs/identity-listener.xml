@@ -1,0 +1,8 @@
+<job id="identity-listener" xmlns="https://jakarta.ee/xml/ns/jakartaee" version="2.0">
+  <listeners>
+    <listener ref="batchUserJobListener"/>
+  </listeners>
+  <step id="identity-listener-step">
+    <batchlet ref="identityBatchlet"/>
+  </step>
+</job>
